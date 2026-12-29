@@ -4,6 +4,12 @@ import { Repository, In, ILike } from 'typeorm';
 import { AnonymousQuestion } from '../database/entities/anonymous-question.entity.js';
 import type { PageRequest } from '../common/pagination.js';
 
+/** What anyone may learn about a question that is not published. */
+export type QuestionStatus = Pick<AnonymousQuestion, 'id' | 'status'>;
+
+const MAX_STATUS_LOOKUPS = 100;
+const MAX_QUESTION_ID = 2147483647; // largest value of the integer id column
+
 @Injectable()
 export class AnonymousQuestionsService {
   private readonly logger = new Logger(AnonymousQuestionsService.name);
@@ -62,16 +68,25 @@ export class AnonymousQuestionsService {
     return qb.getMany();
   }
 
-  async getMyQuestions(ids: number[]): Promise<AnonymousQuestion[]> {
-    if (!ids || ids.length === 0) return [];
-    // Ensure ids are valid positive integers
-    const validIds = ids.map((id) => Number(id)).filter((id) => !isNaN(id) && id > 0);
+  /**
+   * Status lookup for askers. It needs no sign-in and ids are easy to guess, so
+   * anyone can call it for any question: only published answers include text.
+   */
+  async getMyQuestions(ids: unknown[]): Promise<(AnonymousQuestion | QuestionStatus)[]> {
+    const validIds = [...new Set(ids.map((id) => Number(id)))]
+      .filter((id) => Number.isInteger(id) && id > 0 && id <= MAX_QUESTION_ID)
+      .slice(0, MAX_STATUS_LOOKUPS);
     if (validIds.length === 0) return [];
 
-    return this.questionRepo.find({
+    const questions = await this.questionRepo.find({
       where: { id: In(validIds) },
       order: { createdAt: 'DESC' },
     });
+    return questions.map((question) =>
+      question.status === 'answered' && question.isPublic
+        ? question
+        : { id: question.id, status: question.status },
+    );
   }
 
   async getAll(): Promise<AnonymousQuestion[]> {

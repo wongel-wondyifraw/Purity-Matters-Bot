@@ -19,6 +19,10 @@ export default () => ({
     synchronize: process.env.DB_SYNCHRONIZE === 'true' || process.env.NODE_ENV !== 'production',
     logging: process.env.DB_LOGGING === 'true',
     ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    // Max connections PER PROCESS. cPanel may run several processes against one shared
+    // PostgreSQL server, so keep this low. Invalid values fall back to 3, because pg
+    // would otherwise silently use its own default of 10.
+    poolSize: Math.max(1, parseInt(process.env.DB_POOL_SIZE ?? '3', 10) || 3),
   },
   jwt: {
     secret: process.env.JWT_SECRET ?? 'purity-matters-console-jwt-secret-key-2026',

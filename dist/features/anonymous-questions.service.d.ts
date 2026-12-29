@@ -1,6 +1,7 @@
 import { Repository } from 'typeorm';
 import { AnonymousQuestion } from '../database/entities/anonymous-question.entity.js';
 import type { PageRequest } from '../common/pagination.js';
+export type QuestionStatus = Pick<AnonymousQuestion, 'id' | 'status'>;
 export declare class AnonymousQuestionsService {
     private readonly questionRepo;
     private readonly logger;
@@ -11,7 +12,7 @@ export declare class AnonymousQuestionsService {
         category?: string;
     }): Promise<AnonymousQuestion>;
     getPublicAnswered(category?: string, search?: string): Promise<AnonymousQuestion[]>;
-    getMyQuestions(ids: number[]): Promise<AnonymousQuestion[]>;
+    getMyQuestions(ids: unknown[]): Promise<(AnonymousQuestion | QuestionStatus)[]>;
     getAll(): Promise<AnonymousQuestion[]>;
     getAdminPage(pageRequest: PageRequest, filters: {
         status?: string;

@@ -15,6 +15,8 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { AnonymousQuestion } from '../database/entities/anonymous-question.entity.js';
+const MAX_STATUS_LOOKUPS = 100;
+const MAX_QUESTION_ID = 2147483647;
 let AnonymousQuestionsService = AnonymousQuestionsService_1 = class AnonymousQuestionsService {
     questionRepo;
     logger = new Logger(AnonymousQuestionsService_1.name);
@@ -60,15 +62,18 @@ let AnonymousQuestionsService = AnonymousQuestionsService_1 = class AnonymousQue
         return qb.getMany();
     }
     async getMyQuestions(ids) {
-        if (!ids || ids.length === 0)
-            return [];
-        const validIds = ids.map((id) => Number(id)).filter((id) => !isNaN(id) && id > 0);
+        const validIds = [...new Set(ids.map((id) => Number(id)))]
+            .filter((id) => Number.isInteger(id) && id > 0 && id <= MAX_QUESTION_ID)
+            .slice(0, MAX_STATUS_LOOKUPS);
         if (validIds.length === 0)
             return [];
-        return this.questionRepo.find({
+        const questions = await this.questionRepo.find({
             where: { id: In(validIds) },
             order: { createdAt: 'DESC' },
         });
+        return questions.map((question) => question.status === 'answered' && question.isPublic
+            ? question
+            : { id: question.id, status: question.status });
     }
     async getAll() {
         return this.questionRepo.find({

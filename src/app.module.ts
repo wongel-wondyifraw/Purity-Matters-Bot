@@ -65,6 +65,9 @@ import { AppService } from './app.service.js';
         synchronize: configService.get<boolean>('database.synchronize'),
         logging: configService.get<boolean>('database.logging'),
         ssl: configService.get<any>('database.ssl'),
+        poolSize: configService.get<number>('database.poolSize'),
+        // Fail after 10s instead of waiting forever for a free connection.
+        connectTimeoutMS: 10000,
       }),
     }),
     ClientsModule,

@@ -19,6 +19,7 @@ declare const _default: () => {
         ssl: boolean | {
             rejectUnauthorized: boolean;
         };
+        poolSize: number;
     };
     jwt: {
         secret: string;

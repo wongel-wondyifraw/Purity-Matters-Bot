@@ -9,5 +9,5 @@ export declare class QuestionsController {
     getPublicQuestions(category?: string, search?: string): Promise<import("../database/entities/anonymous-question.entity.js").AnonymousQuestion[]>;
     getMyQuestionsStatus(body: {
         ids?: number[];
-    }): Promise<import("../database/entities/anonymous-question.entity.js").AnonymousQuestion[]>;
+    }): Promise<(import("../database/entities/anonymous-question.entity.js").AnonymousQuestion | import("./anonymous-questions.service.js").QuestionStatus)[]>;
 }
