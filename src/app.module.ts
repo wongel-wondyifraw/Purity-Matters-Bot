@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import pg from 'pg';
 import configuration from './config/configuration.js';
+import { PatientPool } from './database/patient-pool.js';
 import { Client } from './database/entities/client.entity.js';
 import { CounselingRequest } from './database/entities/counseling-request.entity.js';
 import { InnerHealingRequest } from './database/entities/inner-healing-request.entity.js';
@@ -68,6 +70,12 @@ import { AppService } from './app.service.js';
         poolSize: configService.get<number>('database.poolSize'),
         // Fail after 10s instead of waiting forever for a free connection.
         connectTimeoutMS: 10000,
+        // Shows which connections are ours in pg_stat_activity.
+        applicationName: 'purity-matters-bot',
+        driver: { ...pg, Pool: PatientPool },
+        // Keep one connection open. pg closes idle ones after 10s, and on a crowded
+        // server the slot is then taken before the next request needs it.
+        extra: { min: 1 },
       }),
     }),
     ClientsModule,

@@ -17,9 +17,14 @@ import { Repository, In } from 'typeorm';
 import { AnonymousQuestion } from '../database/entities/anonymous-question.entity.js';
 const MAX_STATUS_LOOKUPS = 100;
 const MAX_QUESTION_ID = 2147483647;
+const PUBLISHED_FRESH_MS = 30_000;
+const PUBLISHED_FALLBACK_MS = 60 * 60_000;
+const PUBLISHED_WAIT_MS = 1500;
 let AnonymousQuestionsService = AnonymousQuestionsService_1 = class AnonymousQuestionsService {
     questionRepo;
     logger = new Logger(AnonymousQuestionsService_1.name);
+    published = null;
+    publishedLoad = null;
     constructor(questionRepo) {
         this.questionRepo = questionRepo;
     }
@@ -46,20 +51,50 @@ let AnonymousQuestionsService = AnonymousQuestionsService_1 = class AnonymousQue
         return saved;
     }
     async getPublicAnswered(category, search) {
-        const qb = this.questionRepo
-            .createQueryBuilder('q')
-            .where('q.status = :status', { status: 'answered' })
-            .andWhere('q.isPublic = :isPublic', { isPublic: true });
-        if (category && category !== 'all' && category.trim().length > 0) {
-            qb.andWhere('LOWER(q.category) = LOWER(:category)', { category: category.trim() });
+        let answers = await this.getPublished();
+        const wantedCategory = category?.trim().toLowerCase();
+        if (wantedCategory && wantedCategory !== 'all') {
+            answers = answers.filter((item) => item.category?.toLowerCase() === wantedCategory);
         }
-        if (search && search.trim().length > 0) {
-            qb.andWhere('(LOWER(q.question) LIKE :search OR LOWER(q.answer) LIKE :search)', {
-                search: `%${search.trim().toLowerCase()}%`,
-            });
+        const wantedText = search?.trim().toLowerCase();
+        if (wantedText) {
+            answers = answers.filter((item) => item.question.toLowerCase().includes(wantedText) ||
+                item.answer?.toLowerCase().includes(wantedText));
         }
-        qb.orderBy('q.answeredAt', 'DESC');
-        return qb.getMany();
+        return answers;
+    }
+    async getPublished() {
+        const saved = this.published;
+        const age = saved ? Date.now() - saved.loadedAt : Infinity;
+        if (saved && age < PUBLISHED_FRESH_MS)
+            return saved.answers;
+        const load = (this.publishedLoad ??= this.loadPublished());
+        if (!saved || age > PUBLISHED_FALLBACK_MS)
+            return load;
+        return Promise.race([
+            load.catch(() => saved.answers),
+            new Promise((resolve) => {
+                setTimeout(() => resolve(saved.answers), PUBLISHED_WAIT_MS);
+            }),
+        ]);
+    }
+    loadPublished() {
+        const load = this.questionRepo
+            .find({ where: { status: 'answered', isPublic: true }, order: { answeredAt: 'DESC' } })
+            .then((answers) => {
+            if (this.publishedLoad === load)
+                this.published = { answers, loadedAt: Date.now() };
+            return answers;
+        })
+            .finally(() => {
+            if (this.publishedLoad === load)
+                this.publishedLoad = null;
+        });
+        return load;
+    }
+    forgetPublished() {
+        this.published = null;
+        this.publishedLoad = null;
     }
     async getMyQuestions(ids) {
         const validIds = [...new Set(ids.map((id) => Number(id)))]
@@ -120,6 +155,7 @@ let AnonymousQuestionsService = AnonymousQuestionsService_1 = class AnonymousQue
             question.isPublic = data.isPublic;
         }
         const saved = await this.questionRepo.save(question);
+        this.forgetPublished();
         this.logger.log(`Answered Anonymous Question #${id} (${saved.referenceNumber}) by counselor "${saved.assignedCounselor || 'Admin'}"`);
         return saved;
     }
@@ -136,6 +172,7 @@ let AnonymousQuestionsService = AnonymousQuestionsService_1 = class AnonymousQue
         if (!question)
             return false;
         await this.questionRepo.remove(question);
+        this.forgetPublished();
         this.logger.log(`Deleted Anonymous Question #${id} (${question.referenceNumber})`);
         return true;
     }

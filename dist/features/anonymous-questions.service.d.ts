@@ -5,6 +5,8 @@ export type QuestionStatus = Pick<AnonymousQuestion, 'id' | 'status'>;
 export declare class AnonymousQuestionsService {
     private readonly questionRepo;
     private readonly logger;
+    private published;
+    private publishedLoad;
     constructor(questionRepo: Repository<AnonymousQuestion>);
     private generateRef;
     submitQuestion(data: {
@@ -12,6 +14,9 @@ export declare class AnonymousQuestionsService {
         category?: string;
     }): Promise<AnonymousQuestion>;
     getPublicAnswered(category?: string, search?: string): Promise<AnonymousQuestion[]>;
+    private getPublished;
+    private loadPublished;
+    private forgetPublished;
     getMyQuestions(ids: unknown[]): Promise<(AnonymousQuestion | QuestionStatus)[]>;
     getAll(): Promise<AnonymousQuestion[]>;
     getAdminPage(pageRequest: PageRequest, filters: {

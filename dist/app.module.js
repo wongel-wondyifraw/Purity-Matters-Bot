@@ -7,7 +7,9 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import pg from 'pg';
 import configuration from './config/configuration.js';
+import { PatientPool } from './database/patient-pool.js';
 import { Client } from './database/entities/client.entity.js';
 import { CounselingRequest } from './database/entities/counseling-request.entity.js';
 import { InnerHealingRequest } from './database/entities/inner-healing-request.entity.js';
@@ -75,6 +77,9 @@ AppModule = __decorate([
                     ssl: configService.get('database.ssl'),
                     poolSize: configService.get('database.poolSize'),
                     connectTimeoutMS: 10000,
+                    applicationName: 'purity-matters-bot',
+                    driver: { ...pg, Pool: PatientPool },
+                    extra: { min: 1 },
                 }),
             }),
             ClientsModule,

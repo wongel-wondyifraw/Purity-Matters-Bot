@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, ILike } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import { AnonymousQuestion } from '../database/entities/anonymous-question.entity.js';
 import type { PageRequest } from '../common/pagination.js';
 
@@ -10,9 +10,17 @@ export type QuestionStatus = Pick<AnonymousQuestion, 'id' | 'status'>;
 const MAX_STATUS_LOOKUPS = 100;
 const MAX_QUESTION_ID = 2147483647; // largest value of the integer id column
 
+const PUBLISHED_FRESH_MS = 30_000;
+/** How long the last good list may still be shown while the database cannot be reached. */
+const PUBLISHED_FALLBACK_MS = 60 * 60_000;
+const PUBLISHED_WAIT_MS = 1500;
+
 @Injectable()
 export class AnonymousQuestionsService {
   private readonly logger = new Logger(AnonymousQuestionsService.name);
+
+  private published: { answers: AnonymousQuestion[]; loadedAt: number } | null = null;
+  private publishedLoad: Promise<AnonymousQuestion[]> | null = null;
 
   constructor(
     @InjectRepository(AnonymousQuestion)
@@ -49,23 +57,62 @@ export class AnonymousQuestionsService {
   }
 
   async getPublicAnswered(category?: string, search?: string): Promise<AnonymousQuestion[]> {
-    const qb = this.questionRepo
-      .createQueryBuilder('q')
-      .where('q.status = :status', { status: 'answered' })
-      .andWhere('q.isPublic = :isPublic', { isPublic: true });
+    let answers = await this.getPublished();
 
-    if (category && category !== 'all' && category.trim().length > 0) {
-      qb.andWhere('LOWER(q.category) = LOWER(:category)', { category: category.trim() });
+    const wantedCategory = category?.trim().toLowerCase();
+    if (wantedCategory && wantedCategory !== 'all') {
+      answers = answers.filter((item) => item.category?.toLowerCase() === wantedCategory);
     }
 
-    if (search && search.trim().length > 0) {
-      qb.andWhere('(LOWER(q.question) LIKE :search OR LOWER(q.answer) LIKE :search)', {
-        search: `%${search.trim().toLowerCase()}%`,
+    const wantedText = search?.trim().toLowerCase();
+    if (wantedText) {
+      answers = answers.filter(
+        (item) =>
+          item.question.toLowerCase().includes(wantedText) ||
+          item.answer?.toLowerCase().includes(wantedText),
+      );
+    }
+    return answers;
+  }
+
+  /**
+   * Every visitor reads the same list, so it is kept in memory. If the database is
+   * slow or full, visitors get the last good list instead of an error.
+   */
+  private async getPublished(): Promise<AnonymousQuestion[]> {
+    const saved = this.published;
+    const age = saved ? Date.now() - saved.loadedAt : Infinity;
+    if (saved && age < PUBLISHED_FRESH_MS) return saved.answers;
+
+    const load = (this.publishedLoad ??= this.loadPublished());
+    if (!saved || age > PUBLISHED_FALLBACK_MS) return load;
+
+    return Promise.race([
+      load.catch(() => saved.answers),
+      new Promise<AnonymousQuestion[]>((resolve) => {
+        setTimeout(() => resolve(saved.answers), PUBLISHED_WAIT_MS);
+      }),
+    ]);
+  }
+
+  private loadPublished(): Promise<AnonymousQuestion[]> {
+    const load: Promise<AnonymousQuestion[]> = this.questionRepo
+      .find({ where: { status: 'answered', isPublic: true }, order: { answeredAt: 'DESC' } })
+      .then((answers) => {
+        // Skipped if an answer was changed or deleted while this was loading.
+        if (this.publishedLoad === load) this.published = { answers, loadedAt: Date.now() };
+        return answers;
+      })
+      .finally(() => {
+        if (this.publishedLoad === load) this.publishedLoad = null;
       });
-    }
+    return load;
+  }
 
-    qb.orderBy('q.answeredAt', 'DESC');
-    return qb.getMany();
+  /** Call after any change to an answer, so a deleted one is not served from memory. */
+  private forgetPublished(): void {
+    this.published = null;
+    this.publishedLoad = null;
   }
 
   /**
@@ -157,6 +204,7 @@ export class AnonymousQuestionsService {
     }
 
     const saved = await this.questionRepo.save(question);
+    this.forgetPublished();
     this.logger.log(`Answered Anonymous Question #${id} (${saved.referenceNumber}) by counselor "${saved.assignedCounselor || 'Admin'}"`);
     return saved;
   }
@@ -174,6 +222,7 @@ export class AnonymousQuestionsService {
     const question = await this.findById(id);
     if (!question) return false;
     await this.questionRepo.remove(question);
+    this.forgetPublished();
     this.logger.log(`Deleted Anonymous Question #${id} (${question.referenceNumber})`);
     return true;
   }
